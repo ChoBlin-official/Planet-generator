@@ -1,0 +1,2347 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Procedural Planet Generator</title>
+<meta name="description" content="Процедурный генератор планет на Canvas: сид, тип мира, атмосфера, луны и экспорт PNG." />
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='16' r='13' fill='none' stroke='%2339d6ff' stroke-opacity='.4'/%3E%3Ccircle cx='16' cy='16' r='8' fill='%2339d6ff'/%3E%3C/svg%3E" />
+<style>
+  :root {
+    --bg: #04060c;
+    --ink: #dbe7f6;
+    --dim: #7487a1;
+    --faint: #4d5d75;
+    --line: rgba(126, 168, 220, .14);
+    --line-2: rgba(126, 168, 220, .28);
+    --panel: rgba(9, 14, 24, .66);
+    --accent: #39d6ff;
+    --accent-dim: rgba(57, 214, 255, .16);
+    --mono: "Cascadia Mono", "JetBrains Mono", "SFMono-Regular", Consolas, "Liberation Mono", Menlo, monospace;
+  }
+
+  *, *::before, *::after { box-sizing: border-box; }
+
+  html { min-height: 100%; }
+
+  body {
+    margin: 0;
+    min-height: 100vh;
+    color: var(--ink);
+    font-family: var(--mono);
+    font-size: 14px;
+    -webkit-font-smoothing: antialiased;
+    background:
+      radial-gradient(1100px 640px at 78% -12%, rgba(24, 56, 110, .42), transparent 62%),
+      radial-gradient(860px 620px at 2% 104%, rgba(66, 28, 100, .3), transparent 60%),
+      var(--bg);
+  }
+
+  ::selection { background: var(--accent-dim); color: #fff; }
+
+  .sr-only {
+    position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px;
+    overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+  }
+
+  .top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 18px;
+    padding: 15px 24px;
+    border-bottom: 1px solid var(--line);
+  }
+
+  .brand { display: flex; align-items: center; gap: 13px; min-width: 0; }
+
+  .brand__mark {
+    position: relative;
+    flex: none;
+    width: 26px; height: 26px;
+    border-radius: 50%;
+    border: 1px solid var(--accent);
+    box-shadow: 0 0 18px var(--accent-dim), inset 0 0 12px var(--accent-dim);
+  }
+  .brand__mark::after {
+    content: "";
+    position: absolute; inset: 5px;
+    border-radius: 50%;
+    background: radial-gradient(circle at 32% 28%, #fff, var(--accent) 52%, #062231 100%);
+  }
+
+  h1 {
+    margin: 0;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+  }
+
+  .brand__sub {
+    margin: 4px 0 0;
+    font-size: 9.5px;
+    letter-spacing: .18em;
+    color: var(--faint);
+    text-transform: uppercase;
+  }
+
+  .top__meta {
+    display: flex; align-items: center; gap: 16px;
+    font-size: 10px; letter-spacing: .14em;
+    color: var(--dim); text-transform: uppercase;
+    white-space: nowrap;
+  }
+
+  .pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 5px 10px;
+    border: 1px solid var(--line-2);
+    border-radius: 999px;
+  }
+
+  .dot {
+    width: 5px; height: 5px; border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 10px var(--accent);
+    animation: blink 2.6s ease-in-out infinite;
+  }
+
+  .top__seed b { color: var(--ink); font-weight: 500; letter-spacing: .06em; }
+
+  @keyframes blink {
+    0%, 100% { opacity: 1; }
+    50% { opacity: .25; }
+  }
+
+  .app {
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 18px 24px 28px;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) 338px;
+    gap: 18px;
+    align-items: start;
+  }
+
+  .stage {
+    position: relative;
+    height: clamp(420px, calc(100vh - 140px), 880px);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    overflow: hidden;
+    background: radial-gradient(90% 80% at 50% 45%, rgba(16, 34, 62, .55), rgba(4, 6, 12, .94));
+    box-shadow: 0 30px 70px rgba(0, 0, 0, .45);
+  }
+
+  #scene {
+    position: absolute; inset: 0;
+    width: 100%; height: 100%;
+    display: block;
+    touch-action: pan-y;
+  }
+
+  .vignette {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    background: radial-gradient(125% 105% at 50% 46%, transparent 52%, rgba(2, 5, 10, .62));
+    box-shadow: inset 0 0 90px rgba(0, 0, 0, .6);
+  }
+
+  .hud {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    font-size: 9px;
+    letter-spacing: .2em;
+    text-transform: uppercase;
+    color: rgba(160, 192, 226, .55);
+  }
+
+  .hud__row {
+    position: absolute; left: 22px; right: 22px;
+    display: flex; justify-content: space-between; gap: 12px;
+  }
+  .hud__row--top { top: 18px; }
+  .hud__row--bottom { bottom: 18px; }
+
+  .corner {
+    position: absolute;
+    width: 15px; height: 15px;
+    border: 1px solid rgba(120, 180, 230, .32);
+  }
+  .corner--tl { top: 12px; left: 12px; border-right: 0; border-bottom: 0; }
+  .corner--tr { top: 12px; right: 12px; border-left: 0; border-bottom: 0; }
+  .corner--bl { bottom: 12px; left: 12px; border-right: 0; border-top: 0; }
+  .corner--br { bottom: 12px; right: 12px; border-left: 0; border-top: 0; }
+
+  .panel { display: flex; flex-direction: column; gap: 12px; }
+
+  .card {
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--panel);
+    backdrop-filter: blur(8px);
+  }
+
+  .label {
+    font-size: 9.5px;
+    letter-spacing: .22em;
+    text-transform: uppercase;
+    color: var(--faint);
+  }
+
+  .card__head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+
+  .hint { font-size: 9px; color: var(--faint); letter-spacing: .08em; }
+
+  .seed__value {
+    margin: 12px 0;
+    font-size: 30px;
+    line-height: 1;
+    letter-spacing: .06em;
+    color: var(--accent);
+    overflow-wrap: anywhere;
+    text-shadow: 0 0 24px var(--accent-dim);
+  }
+
+  .seed__row { display: flex; gap: 8px; }
+
+  input {
+    flex: 1;
+    min-width: 0;
+    padding: 9px 11px;
+    border: 1px solid var(--line-2);
+    border-radius: 9px;
+    background: rgba(3, 9, 17, .8);
+    color: var(--ink);
+    font: inherit;
+    font-size: 13px;
+    letter-spacing: .08em;
+    outline: none;
+    transition: border-color .18s ease, box-shadow .18s ease;
+  }
+  input::placeholder { color: #45566d; }
+  input:hover { border-color: rgba(126, 168, 220, .42); }
+  input:focus-visible { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-dim); }
+
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 8px;
+    padding: 11px 14px;
+    border: 1px solid transparent;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 10.5px;
+    letter-spacing: .14em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: border-color .18s ease, color .18s ease, box-shadow .18s ease, transform .12s ease;
+  }
+  .btn:active { transform: translateY(1px); }
+  .btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .btn--ghost { border-color: var(--line-2); }
+  .btn--ghost:hover { border-color: var(--accent); color: var(--accent); }
+
+  .btn--primary {
+    border-color: transparent;
+    background: linear-gradient(180deg, rgba(255, 255, 255, .34), rgba(255, 255, 255, 0) 62%), var(--accent);
+    color: #03131b;
+    font-weight: 700;
+    box-shadow: 0 12px 34px -14px var(--accent), 0 0 0 1px rgba(255, 255, 255, .08) inset;
+  }
+  .btn--primary:hover { box-shadow: 0 14px 40px -10px var(--accent), 0 0 0 1px rgba(255, 255, 255, .16) inset; }
+  .btn[disabled] { opacity: .5; cursor: progress; }
+
+  kbd {
+    padding: 1px 5px;
+    border: 1px solid rgba(0, 0, 0, .3);
+    border-radius: 4px;
+    font: inherit;
+    font-size: 9px;
+    opacity: .7;
+  }
+
+  .rows { display: grid; gap: 9px; }
+
+  .row { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+  .row span { color: var(--dim); }
+  .row i { flex: 1; border-bottom: 1px dotted rgba(126, 168, 220, .22); transform: translateY(-3px); }
+  .row b { font-weight: 500; text-align: right; letter-spacing: .04em; }
+  .row b.is-life { color: var(--accent); text-shadow: 0 0 16px var(--accent-dim); }
+
+  .rows__split { height: 1px; background: var(--line); margin: 2px 0; }
+
+  .legend { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 4px; }
+  .legend li {
+    display: flex; align-items: center; gap: 9px;
+    padding: 5px 8px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    font-size: 11px;
+    color: var(--dim);
+    transition: color .2s ease, border-color .2s ease, background .2s ease;
+  }
+  .legend li.is-active { color: var(--ink); border-color: var(--line-2); background: rgba(255, 255, 255, .035); }
+  .sw {
+    flex: none;
+    width: 7px; height: 7px;
+    border-radius: 50%;
+    background: currentColor;
+    box-shadow: 0 0 9px currentColor;
+  }
+  .legend em { margin-left: auto; font-style: normal; font-size: 9px; letter-spacing: .14em; color: var(--faint); }
+
+  .actions { display: grid; gap: 8px; }
+
+  .status {
+    position: fixed;
+    left: 24px;
+    bottom: 20px;
+    z-index: 20;
+    max-width: min(440px, calc(100vw - 48px));
+    margin: 0;
+    padding: 9px 12px;
+    border: 1px solid var(--line-2);
+    border-radius: 8px;
+    background: rgba(7, 11, 19, .92);
+    box-shadow: 0 12px 30px rgba(0, 0, 0, .4);
+    backdrop-filter: blur(8px);
+    font-size: 10px;
+    line-height: 1.45;
+    letter-spacing: .05em;
+    color: var(--ink);
+    pointer-events: none;
+  }
+  .status:empty { display: none; }
+
+  .stage { cursor: crosshair; }
+
+  .reticle {
+    position: absolute;
+    left: 0; top: 0;
+    width: 26px; height: 26px;
+    margin: -13px 0 0 -13px;
+    border: 1px dashed var(--c, #fff);
+    border-radius: 50%;
+    opacity: 0;
+    pointer-events: none;
+    z-index: 3;
+    transition: opacity .18s ease, width .12s ease, height .12s ease, margin .12s ease;
+    background:
+      linear-gradient(var(--c, #fff), var(--c, #fff)) center / 1px 9px no-repeat,
+      linear-gradient(var(--c, #fff), var(--c, #fff)) center / 9px 1px no-repeat;
+    box-shadow: 0 0 18px rgba(0, 0, 0, .35);
+  }
+  .reticle.is-on { opacity: .85; }
+
+  .dead-veil {
+    position: absolute; inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity .6s ease;
+    background: radial-gradient(115% 115% at 50% 52%, rgba(255, 64, 38, .18), transparent 68%);
+    mix-blend-mode: screen;
+  }
+  .stage.is-destroyed .dead-veil { opacity: 1; animation: deadPulse 4.5s ease-in-out infinite; }
+
+  .hud__dead {
+    position: absolute; left: 50%; top: 46%;
+    transform: translate(-50%, -50%);
+    padding: 8px 14px;
+    border: 1px solid rgba(255, 106, 82, .42);
+    border-radius: 999px;
+    background: rgba(12, 5, 4, .62);
+    backdrop-filter: blur(6px);
+    font-size: 10px;
+    letter-spacing: .3em;
+    text-transform: uppercase;
+    white-space: nowrap;
+    color: #ffd8d0;
+    text-shadow: 0 0 16px rgba(255, 70, 40, .85);
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    z-index: 2;
+  }
+  .stage.is-destroyed .hud__dead {
+    opacity: .95;
+    visibility: visible;
+  }
+
+  @keyframes deadPulse {
+    0%, 100% { opacity: .55; }
+    50% { opacity: 1; }
+  }
+
+  .tabs {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 4px;
+    padding: 4px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: rgba(9, 14, 24, .6);
+  }
+
+  .tab {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    padding: 9px 6px;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: var(--dim);
+    font: inherit;
+    font-size: 10px;
+    letter-spacing: .16em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: background .18s ease, color .18s ease, box-shadow .18s ease;
+  }
+  .tab:hover { color: var(--ink); }
+  .tab.is-active {
+    color: var(--ink);
+    background: rgba(255, 255, 255, .06);
+    box-shadow: inset 0 0 0 1px var(--line-2);
+  }
+  .tab__count { font-size: 9px; letter-spacing: .06em; color: var(--faint); }
+  .tab.is-active .tab__count { color: var(--accent); }
+
+  .tabpane { display: flex; flex-direction: column; gap: 12px; }
+  .tabpane[hidden] { display: none; }
+
+  .weapon-now__name {
+    margin: 9px 0 11px;
+    font-size: 13px;
+    line-height: 1.4;
+    letter-spacing: .02em;
+    color: var(--ink);
+  }
+
+  .weapon-now__row { display: flex; align-items: center; gap: 10px; }
+
+  .btn--fire {
+    background: linear-gradient(180deg, rgba(255, 255, 255, .26), rgba(255, 255, 255, 0) 62%), #ff5a3c;
+    color: #1b0602;
+    font-weight: 700;
+    box-shadow: 0 12px 30px -14px #ff5a3c;
+  }
+  .btn--fire:hover { box-shadow: 0 14px 36px -10px #ff5a3c; }
+
+  .arsenal-card { padding-bottom: 11px; }
+
+  .arsenal__tools { display: flex; gap: 8px; }
+  .arsenal__tools input { font-size: 11px; padding: 8px 10px; letter-spacing: .04em; }
+
+  .chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 8px 0 2px; }
+
+  .chip {
+    padding: 5px 8px;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--dim);
+    font: inherit;
+    font-size: 8.5px;
+    letter-spacing: .08em;
+    text-transform: uppercase;
+    cursor: pointer;
+    transition: color .16s ease, border-color .16s ease, background .16s ease;
+  }
+  .chip:hover { color: var(--ink); border-color: var(--line-2); }
+  .chip.is-active { color: #04121a; background: var(--accent); border-color: var(--accent); }
+
+  .weapon-list {
+    display: grid;
+    gap: 3px;
+    max-height: 320px;
+    margin-top: 8px;
+    padding-right: 4px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .wpn {
+    display: grid;
+    grid-template-columns: 8px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 9px;
+    width: 100%;
+    padding: 7px 8px;
+    border: 1px solid transparent;
+    border-radius: 7px;
+    background: transparent;
+    color: var(--dim);
+    font: inherit;
+    font-size: 11px;
+    line-height: 1.3;
+    text-align: left;
+    cursor: pointer;
+    transition: color .16s ease, background .16s ease, border-color .16s ease;
+  }
+  .wpn:hover { color: var(--ink); background: rgba(255, 255, 255, .035); }
+  .wpn.is-active { color: var(--ink); border-color: var(--line-2); background: rgba(255, 255, 255, .05); }
+  .wpn[hidden] { display: none; }
+  .wpn__name { min-width: 0; overflow-wrap: anywhere; }
+  .wpn__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; box-shadow: 0 0 8px currentColor; }
+  .wpn__dmg { font-size: 10px; color: var(--faint); letter-spacing: .06em; }
+  .wpn.is-active .wpn__dmg { color: var(--accent); }
+
+  .weapon-list::-webkit-scrollbar { width: 5px; }
+  .weapon-list::-webkit-scrollbar-thumb { background: var(--line-2); border-radius: 4px; }
+  .weapon-list::-webkit-scrollbar-track { background: transparent; }
+
+  .row b.is-warn { color: #ffc46a; }
+  .row b.is-danger { color: #ff5f52; text-shadow: 0 0 14px rgba(255, 95, 82, .3); }
+
+  @media (max-width: 900px) {
+    .app { grid-template-columns: 1fr; padding: 14px; gap: 14px; }
+    .stage { height: min(62vh, 540px); min-height: 340px; }
+    .top { padding: 14px 16px; }
+    .top__seed { display: none; }
+    .weapon-list { max-height: 320px; }
+  }
+
+  @media (max-width: 520px) {
+    h1 { font-size: 11px; letter-spacing: .16em; }
+    .brand__sub { display: none; }
+    .seed__value { font-size: 26px; }
+    .hud { font-size: 8px; letter-spacing: .14em; }
+    .hud__row { left: 16px; right: 16px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dot { animation: none; }
+    * { transition-duration: .01ms !important; }
+  }
+</style>
+</head>
+<body>
+  <header class="top">
+    <div class="brand">
+      <span class="brand__mark" aria-hidden="true"></span>
+      <div>
+        <h1>Procedural Planet Generator</h1>
+        <p class="brand__sub">Генератор миров · Canvas 2D</p>
+      </div>
+    </div>
+    <div class="top__meta">
+      <span class="pill"><span class="dot" aria-hidden="true"></span>Live render</span>
+      <span class="top__seed">Сид&nbsp;<b id="topSeed">—</b></span>
+    </div>
+  </header>
+
+  <main class="app">
+    <section class="stage" id="stage" aria-label="Окно просмотра планеты. Клик по планете — удар выбранным оружием">
+      <canvas id="scene" role="img" aria-label="Процедурная планета"></canvas>
+      <div class="vignette" aria-hidden="true"></div>
+      <div class="reticle" id="reticle" aria-hidden="true"></div>
+      <div class="dead-veil" aria-hidden="true"></div>
+      <div class="hud__dead" id="deadLabel">Планета уничтожена</div>
+      <div class="hud" aria-hidden="true">
+        <span class="corner corner--tl"></span>
+        <span class="corner corner--tr"></span>
+        <span class="corner corner--bl"></span>
+        <span class="corner corner--br"></span>
+        <div class="hud__row hud__row--top">
+          <span id="hudType">Orbital scan</span>
+          <span id="hudRot">Rot 000.0°</span>
+        </div>
+        <div class="hud__row hud__row--bottom">
+          <span>Клик по планете — огонь</span>
+          <span id="hudSeed">Seed —</span>
+        </div>
+      </div>
+    </section>
+
+    <aside class="panel" aria-label="Параметры планеты и арсенал">
+      <div class="tabs" role="tablist" aria-label="Разделы">
+        <button class="tab is-active" id="tabBtnWorld" type="button" role="tab" aria-selected="true" aria-controls="paneWorld">Мир</button>
+        <button class="tab" id="tabBtnArsenal" type="button" role="tab" aria-selected="false" aria-controls="paneArsenal">Арсенал <span class="tab__count" id="tabCount">—</span></button>
+      </div>
+
+      <div class="tabpane" id="paneWorld" role="tabpanel" aria-labelledby="tabBtnWorld">
+        <form class="card" id="seedForm">
+          <div class="card__head">
+            <span class="label">Сид</span>
+            <span class="hint">Enter — применить</span>
+          </div>
+          <div class="seed__value" id="seedValue">—</div>
+          <div class="seed__row">
+            <label class="sr-only" for="seedInput">Сид планеты</label>
+            <input id="seedInput" name="seed" type="text" inputmode="numeric" autocomplete="off" spellcheck="false" placeholder="12345" />
+            <button class="btn btn--ghost" type="submit">Применить</button>
+          </div>
+        </form>
+
+        <div class="card">
+          <div class="rows">
+            <div class="row"><span>Тип</span><i></i><b id="typeValue">—</b></div>
+            <div class="row"><span>Жизнь</span><i></i><b id="lifeValue">—</b></div>
+            <div class="row"><span>Атмосфера</span><i></i><b id="atmoValue">—</b></div>
+            <div class="rows__split" aria-hidden="true"></div>
+            <div class="row"><span>Лун</span><i></i><b id="moonValue">—</b></div>
+            <div class="row"><span>Диаметр</span><i></i><b id="diamValue">—</b></div>
+            <div class="row"><span>Сутки</span><i></i><b id="dayValue">—</b></div>
+            <div class="row"><span>Температура</span><i></i><b id="tempValue">—</b></div>
+            <div class="rows__split" aria-hidden="true"></div>
+            <div class="row"><span>Целостность</span><i></i><b id="integrityValue">100%</b></div>
+            <div class="row"><span>Удары</span><i></i><b id="hitValue">0</b></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <span class="label">Типы миров</span>
+          <ul class="legend" id="legend"></ul>
+        </div>
+      </div>
+
+      <div class="tabpane" id="paneArsenal" role="tabpanel" aria-labelledby="tabBtnArsenal" hidden>
+        <div class="card">
+          <div class="card__head">
+            <span class="label">Выбрано</span>
+            <span class="hint" id="weaponMeta">—</span>
+          </div>
+          <p class="weapon-now__name" id="weaponName">—</p>
+          <div class="weapon-now__row">
+            <button class="btn btn--fire" id="btnFire" type="button">Огонь <kbd>F</kbd></button>
+            <span class="hint">или клик по планете</span>
+          </div>
+        </div>
+
+        <div class="card arsenal-card">
+          <label class="sr-only" for="weaponSearch">Поиск оружия</label>
+          <div class="arsenal__tools">
+            <input id="weaponSearch" type="search" placeholder="Поиск по арсеналу…" autocomplete="off" spellcheck="false" />
+          </div>
+          <div class="chips" id="weaponFilters" role="group" aria-label="Категории оружия"></div>
+          <div class="weapon-list" id="weaponList" role="group" aria-label="Список оружия"></div>
+        </div>
+      </div>
+
+      <div class="actions">
+        <button class="btn btn--primary" id="btnNew" type="button">Новая планета <kbd>N</kbd></button>
+        <button class="btn btn--ghost" id="btnSave" type="button">Сохранить PNG</button>
+        <button class="btn btn--ghost" id="btnRestore" type="button" disabled>Восстановить планету</button>
+        <p class="status" id="status" role="status" aria-live="polite"></p>
+      </div>
+    </aside>
+  </main>
+
+<script>
+(() => {
+  "use strict";
+
+  const TYPES = [
+    { key: "ocean", name: "Океаническая", accent: "#3ad2ff", rim: [86, 196, 255], rimK: 0.55,
+      atmo: ["Азотно-кислородная", "Кислородная", "Влажная азотная"], temp: [-4, 29], lifeChance: 0.78 },
+    { key: "desert", name: "Пустынная", accent: "#ffa14a", rim: [255, 168, 96], rimK: 0.42,
+      atmo: ["Углекислотная", "Пыльная, разреженная", "Азотно-аргонная"], temp: [18, 74], lifeChance: 0.16 },
+    { key: "lava", name: "Лавовая", accent: "#ff5566", rim: [255, 96, 72], rimK: 0.5,
+      atmo: ["Токсичная", "Сернистая", "Плотная вулканическая"], temp: [210, 640], lifeChance: 0.04 },
+    { key: "ice", name: "Ледяная", accent: "#9fe6ff", rim: [150, 220, 255], rimK: 0.6,
+      atmo: ["Разреженная метановая", "Азотная", "Криогенная"], temp: [-196, -38], lifeChance: 0.3 },
+    { key: "toxic", name: "Токсичная", accent: "#a6ff5e", rim: [150, 255, 110], rimK: 0.5,
+      atmo: ["Токсичная", "Хлорная", "Метановая"], temp: [36, 180], lifeChance: 0.52 }
+  ];
+
+  const MOON_TINTS = [
+    { light: "#eaf1fa", mid: "#a8b6c7", dark: "#39424f" },
+    { light: "#f1e4d0", mid: "#b5a48b", dark: "#3f352b" },
+    { light: "#dfeaf3", mid: "#93a9bb", dark: "#2e3c49" }
+  ];
+
+  const CATEGORIES = [
+    { key: "kinetic", name: "Кинетика", color: "#d4e2f4", mode: "rod", dmg: [55, 100], blast: [0.03, 0.09], shake: 0.55, heat: 0 },
+    { key: "missile", name: "Ракеты", color: "#ffb265", mode: "missile", dmg: [40, 80], blast: [0.08, 0.16], shake: 0.5, heat: 0.25 },
+    { key: "bomb", name: "Бомбы", color: "#ff7048", mode: "bomb", dmg: [70, 100], blast: [0.18, 0.34], shake: 0.95, heat: 0.95 },
+    { key: "energy", name: "Энергия", color: "#5fe7ff", mode: "beam", dmg: [30, 70], blast: [0.05, 0.14], shake: 0.4, heat: 0.75 },
+    { key: "exotic", name: "Экзотика", color: "#b78cff", mode: "orb", dmg: [45, 95], blast: [0.12, 0.26], shake: 0.75, heat: 0.6 },
+    { key: "asteroid", name: "Астероиды", color: "#d9b48a", mode: "asteroid", dmg: [50, 90], blast: [0.12, 0.26], shake: 0.7, heat: 0.12 }
+  ];
+
+  const WEAPON_NAMES = {
+    kinetic: [
+      "Рельсотрон «Молот»", "Копьё «Стикс»", "Гарпун «Кракен»", "Дробь «Оскол»",
+      "Снаряд «Гром»", "Ударник «Титан»", "Шип «Василиск»", "Болт «Цербер»",
+      "Молот «Атлас»", "Игла «Оса»", "Клинок «Секира»", "Копьё «Немезида»",
+      "Ядро «Голиаф»", "Гвоздь «Фурия»", "Таран «Паладин»", "Резак «Циркуль»",
+      "Стрела «Сирена»", "Молот «Кувалда»", "Копьё «Ахиллес»", "Дротик «Сколопендра»"
+    ],
+    missile: [
+      "Рой «Гарпия»", "Торпеда «Левиафан»", "Крылатая «Саламандра»", "Ракета «Феникс»",
+      "Осада «Кассандра»", "Рой «Саранча»", "Торпеда «Молох»", "Ракета «Валькирия»",
+      "Кластер «Гидра»", "Рой «Пиранья»", "Торпеда «Борей»", "Ракета «Скиф»",
+      "Залп «Артемида»", "Рой «Шершень»", "Торпеда «Тартар»", "Ракета «Гелиос»",
+      "Кластер «Цербер»", "Рой «Вдова»", "Торпеда «Посейдон»", "Ракета «Комета»"
+    ],
+    bomb: [
+      "Термоядерный заряд «Гелиос»", "Антивещество «Люцифер»", "Плазменная бомба «Солнце»", "Нейтронный заряд «Пепел»",
+      "Гравитационная бомба «Сингуляр»", "Кобальтовый заряд «Мор»", "Вакуумная бомба «Бездна»", "Термобарический заряд «Хаос»",
+      "Фотонная бомба «Рассвет»", "Кварковый заряд «Тартар»", "Изотопная бомба «Плутон»", "Плазмоид «Корона»",
+      "Аннигилятор «Немезида»", "Бомба «Судный день»", "Заряд «Красный гигант»", "Бомба «Чёрная звезда»",
+      "Термояд «Прометей»", "Бомба «Пустота»", "Заряд «Геенна»", "Бомба «Последний свет»"
+    ],
+    energy: [
+      "Лазер «Игла»", "Плазменный резак «Клинок»", "Дуга «Тесла»", "Пучок «Гиперион»",
+      "Импульс «Кобра»", "Лазер «Солнечный жгут»", "Плазма «Арк»", "Молния «Зевс»",
+      "Пучок «Копьё света»", "Импульс «Фотон»", "Лазер «Спектр»", "Плазма «Кровавый луч»",
+      "Дуга «Сурт»", "Пучок «Око»", "Импульс «Квазар»", "Лазер «Призма»",
+      "Плазма «Факел»", "Молния «Перун»", "Пучок «Синхротрон»", "Импульс «Гамма»"
+    ],
+    exotic: [
+      "Гравитационный пресс «Титан»", "Сингулярность «Гиперион»", "Нанорой «Пожиратель»", "Тектонический удар «Атлант»",
+      "Аннигилятор «Вектор»", "Квантовый разлом «Эшер»", "Пространственный разрыв «Шов»", "Псионный шторм «Оракул»",
+      "Резонатор «Камертон»", "Разлом «Лазарь»", "Плазма-вихрь «Тайфун»", "Гравитон «Отвес»",
+      "Нанобомба «Ржавчина»", "Хроноудар «Песочные часы»", "Акустический резонанс «Колокол»", "Магнитный капкан «Гвоздь»",
+      "Плазменный вихрь «Смерч»", "Сингулярная игла «Бурав»", "Квантовый шторм «Казимир»", "Тёмная материя «Вуаль»"
+    ],
+    asteroid: [
+      "Метеор «Камень»", "Ледяная глыба «Комета»", "Железный астероид «Ядро»", "Осколочный рой «Щебень»",
+      "Каменный дождь «Град»", "Углеродный болид «Сажа»", "Ледяной шип «Сосулька»", "Металлический метеор «Наковальня»",
+      "Двойной астероид «Близнец»", "Гравийный поток «Дробь»", "Кристаллический метеор «Грань»", "Радиоактивный болид «Изотоп»",
+      "Пылевой шторм «Мгла»", "Астероид «Молот небес»", "Ледяной рой «Шуга»", "Каменный кулак «Валун»",
+      "Метеорный дождь «Слеза»", "Осколок луны «Сирота»", "Железный град «Подкова»", "Комета «Хвост»"
+    ]
+  };
+
+  const CAT_MAP = {};
+  CATEGORIES.forEach((c) => { CAT_MAP[c.key] = c; });
+
+  const WEAPONS = [];
+  CATEGORIES.forEach((cat, ci) => {
+    const names = WEAPON_NAMES[cat.key];
+    names.forEach((name, i) => {
+      const r = mulberry32((0x9e3779b9 ^ (ci * 7919 + i * 104729)) >>> 0);
+      const dmg = Math.round(cat.dmg[0] + r() * (cat.dmg[1] - cat.dmg[0]));
+      const blast = Math.round((cat.blast[0] + r() * (cat.blast[1] - cat.blast[0])) * 1000) / 1000;
+      WEAPONS.push({
+        id: cat.key + "-" + i,
+        name,
+        cat: cat.key,
+        mode: cat.mode,
+        color: cat.color,
+        dmg,
+        blast,
+        shake: cat.shake,
+        heat: cat.heat,
+        phase: r() * Math.PI * 2
+      });
+    });
+  });
+
+  const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+  const clamp255 = (v) => (v < 0 ? 0 : v > 255 ? 255 : v);
+
+  function smoothstep(a, b, x) {
+    const t = clamp((x - a) / (b - a), 0, 1);
+    return t * t * (3 - 2 * t);
+  }
+
+  function mulberry32(a) {
+    return function () {
+      a = (a + 0x6D2B79F5) | 0;
+      let t = Math.imul(a ^ (a >>> 15), 1 | a);
+      t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+      return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+    };
+  }
+
+  function hashString(s) {
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return h >>> 0;
+  }
+
+  function hexToRgb(hex) {
+    const v = parseInt(hex.slice(1), 16);
+    return { r: (v >> 16) & 255, g: (v >> 8) & 255, b: v & 255 };
+  }
+
+  function hash3(x, y, z, s) {
+    let h = s | 0;
+    h = Math.imul(h ^ (x | 0), 0x27d4eb2d);
+    h = Math.imul(h ^ (y | 0), 0x165667b1);
+    h = Math.imul(h ^ (z | 0), 0x9e3779b1);
+    h ^= h >>> 15;
+    h = Math.imul(h, 0x2c1b3c6d);
+    h ^= h >>> 12;
+    h = Math.imul(h, 0x297a2d39);
+    h ^= h >>> 15;
+    return (h >>> 0) / 4294967296;
+  }
+
+  function vnoise3(x, y, z, s) {
+    const xi = Math.floor(x), yi = Math.floor(y), zi = Math.floor(z);
+    const xf = x - xi, yf = y - yi, zf = z - zi;
+    const u = xf * xf * (3 - 2 * xf);
+    const v = yf * yf * (3 - 2 * yf);
+    const w = zf * zf * (3 - 2 * zf);
+    const c000 = hash3(xi, yi, zi, s);
+    const c100 = hash3(xi + 1, yi, zi, s);
+    const c010 = hash3(xi, yi + 1, zi, s);
+    const c110 = hash3(xi + 1, yi + 1, zi, s);
+    const c001 = hash3(xi, yi, zi + 1, s);
+    const c101 = hash3(xi + 1, yi, zi + 1, s);
+    const c011 = hash3(xi, yi + 1, zi + 1, s);
+    const c111 = hash3(xi + 1, yi + 1, zi + 1, s);
+    const x00 = c000 + (c100 - c000) * u;
+    const x10 = c010 + (c110 - c010) * u;
+    const x01 = c001 + (c101 - c001) * u;
+    const x11 = c011 + (c111 - c011) * u;
+    const y0 = x00 + (x10 - x00) * v;
+    const y1 = x01 + (x11 - x01) * v;
+    return y0 + (y1 - y0) * w;
+  }
+
+  function fbm3(x, y, z, seed, oct, freq) {
+    let amp = 1, sum = 0, norm = 0, f = freq;
+    for (let i = 0; i < oct; i++) {
+      sum += amp * vnoise3(x * f, y * f, z * f, seed + i * 131);
+      norm += amp;
+      amp *= 0.5;
+      f *= 2.07;
+    }
+    return sum / norm;
+  }
+
+  function ridge3(x, y, z, seed, oct, freq) {
+    let amp = 1, sum = 0, norm = 0, f = freq;
+    for (let i = 0; i < oct; i++) {
+      const n = vnoise3(x * f, y * f, z * f, seed + i * 577);
+      sum += amp * (1 - Math.abs(2 * n - 1));
+      norm += amp;
+      amp *= 0.5;
+      f *= 2.13;
+    }
+    return sum / norm;
+  }
+
+  const state = {
+    seed: 0,
+    typeIndex: 0,
+    type: TYPES[0],
+    hasLife: false,
+    atmo: "",
+    moons: [],
+    stats: { diameter: 0, day: 0, temp: 0 },
+    stars: [],
+    texture: null,
+    spin: 0.018,
+    integrity: 100,
+    hits: 0,
+    destroyed: false,
+    weaponIndex: 0
+  };
+
+  let projectiles = [];
+  let fx = [];
+
+  function buildTexture(seed, typeIndex, hasLife) {
+    const W = 512, H = 256;
+    const col = new Uint32Array(W * H);
+    const em = new Float32Array(W * H);
+    const kind = TYPES[typeIndex].key;
+    const ns = (Math.imul(seed ^ 0x9e3779b9, 2654435761) >>> 0) % 2147483647;
+
+    for (let y = 0; y < H; y++) {
+      const lat = (0.5 - (y + 0.5) / H) * Math.PI;
+      const cl = Math.cos(lat), sy = Math.sin(lat);
+      for (let x = 0; x < W; x++) {
+        const lon = ((x + 0.5) / W - 0.5) * Math.PI * 2;
+        const px = cl * Math.cos(lon), py = sy, pz = cl * Math.sin(lon);
+        const h = fbm3(px, py, pz, ns, 3, 2.7);
+        const d = fbm3(px, py, pz, ns + 8191, 2, 8.5);
+        const rg = ridge3(px, py, pz, ns + 3313, 4, 4.6);
+        let r = 0, g = 0, b = 0, e = 0;
+
+        if (kind === "ocean") {
+          const sea = 0.52;
+          if (h < sea) {
+            const t = h / sea;
+            const k = Math.pow(t, 0.8);
+            r = 6 + 26 * k; g = 26 + 84 * k; b = 62 + 96 * k;
+            const sw = (d - 0.5) * 22;
+            r += sw * 0.4; g += sw * 0.8; b += sw;
+            const shelf = smoothstep(0.9, 1, t);
+            r += 34 * shelf; g += 46 * shelf; b += 30 * shelf;
+            if (hasLife) {
+              const bio = smoothstep(0.55, 0.95, d);
+              g += 24 * bio; b += 6 * bio;
+            }
+          } else {
+            const t = (h - sea) / (1 - sea);
+            let lr, lg, lb;
+            if (hasLife) {
+              if (t < 0.6) {
+                const q = t / 0.6;
+                lr = 54 + 14 * q; lg = 118 - 22 * q; lb = 64 - 16 * q;
+              } else {
+                const q = (t - 0.6) / 0.4;
+                lr = 68 - 18 * q; lg = 96 - 30 * q; lb = 48 - 14 * q;
+              }
+            } else {
+              lr = 132 - 44 * t; lg = 114 - 40 * t; lb = 100 - 36 * t;
+            }
+            const beach = 1 - smoothstep(0.02, 0.16, t);
+            const bn = beach * (0.5 + 0.5 * d);
+            const br = hasLife ? 178 : 150;
+            const bgc = hasLife ? 168 : 138;
+            const bb = hasLife ? 126 : 112;
+            r = lr + (br - lr) * bn;
+            g = lg + (bgc - lg) * bn;
+            b = lb + (bb - lb) * bn;
+            const m2 = (d - 0.5) * 30;
+            r += m2 * 0.8; g += m2; b += m2 * 0.7;
+            const mount = smoothstep(0.75, 1, t);
+            r += 50 * mount; g += 44 * mount; b += 38 * mount;
+          }
+          const cap = smoothstep(0.82, 0.96, Math.abs(py) + (d - 0.5) * 0.12);
+          if (cap > 0) {
+            r += (226 - r) * cap;
+            g += (236 - g) * cap;
+            b += (246 - b) * cap;
+          }
+        } else if (kind === "desert") {
+          const t = clamp(h * 1.1 - 0.03, 0, 1);
+          r = 86 + 132 * t; g = 42 + 92 * t; b = 24 + 46 * t;
+          const dune = 0.5 + 0.5 * Math.sin((d * 10 + h * 7) * Math.PI * 2);
+          r += (dune - 0.5) * 26; g += (dune - 0.5) * 18; b += (dune - 0.5) * 10;
+          const cr = smoothstep(0.78, 0.9, rg);
+          r *= 1 - 0.55 * cr; g *= 1 - 0.6 * cr; b *= 1 - 0.55 * cr;
+          const peak = smoothstep(0.86, 1, t);
+          r += 30 * peak; g += 34 * peak; b += 26 * peak;
+        } else if (kind === "lava") {
+          r = 34 + 30 * h; g = 20 + 18 * h; b = 24 + 14 * h;
+          const vein = smoothstep(0.7, 0.95, rg);
+          const heat = Math.pow(vein, 1.7);
+          r += 235 * heat; g += 108 * heat; b += 20 * heat;
+          const core = Math.pow(vein, 6);
+          r += 20 * core; g += 130 * core; b += 70 * core;
+          const halo = smoothstep(0.44, 0.72, rg) * 0.3;
+          r += 64 * halo; g += 22 * halo;
+          e = heat * 1.45;
+        } else if (kind === "ice") {
+          const t = clamp(h * 1.1, 0, 1);
+          r = 118 + 76 * t; g = 164 + 58 * t; b = 202 + 38 * t;
+          const cr = smoothstep(0.72, 0.92, rg);
+          r -= 62 * cr; g -= 46 * cr; b -= 24 * cr;
+          const m2 = (d - 0.5) * 26;
+          r += m2 * 0.4; g += m2 * 0.6; b += m2;
+          const ridgeLight = smoothstep(0.88, 1, t);
+          r += 34 * ridgeLight; g += 30 * ridgeLight; b += 22 * ridgeLight;
+          const cap = smoothstep(0.72, 0.94, Math.abs(py));
+          r += 18 * cap; g += 20 * cap; b += 16 * cap;
+        } else {
+          const sea = 0.5;
+          if (h < sea) {
+            const t = h / sea;
+            r = 14 + 22 * t; g = 46 + 74 * t; b = 30 + 20 * t;
+            const gl = smoothstep(0.55, 0.92, d);
+            g += 40 * gl; r += 6 * gl;
+            const sw = (d - 0.5) * 16;
+            g += sw; b += sw * 0.6;
+          } else {
+            const t = (h - sea) / (1 - sea);
+            r = 62 + 86 * t; g = 92 + 68 * t; b = 34 + 26 * t;
+            const blot = smoothstep(0.66, 0.92, d);
+            r += 62 * blot; g += 46 * blot; b -= 8 * blot;
+            const cr = smoothstep(0.78, 0.95, rg);
+            r -= 34 * cr; g -= 40 * cr; b -= 20 * cr;
+          }
+        }
+
+        const grain = (vnoise3(px * 23.3, py * 23.3, pz * 23.3, ns + 9241) - 0.5) * 16;
+        r += grain; g += grain; b += grain;
+        const mod = 0.9 + d * 0.2;
+        r = clamp255(r * mod); g = clamp255(g * mod); b = clamp255(b * mod);
+
+        const i = y * W + x;
+        col[i] = 0xff000000 | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+        em[i] = e;
+      }
+    }
+    return { w: W, h: H, col, em };
+  }
+
+  function buildStars(seed) {
+    const rnd = mulberry32(seed ^ 0x2f1a7c);
+    const layers = [
+      { n: 120, depth: 0.16, size: 0.55, alpha: 0.5 },
+      { n: 70, depth: 0.42, size: 0.8, alpha: 0.68 },
+      { n: 46, depth: 0.85, size: 1.1, alpha: 0.92 }
+    ];
+    const list = [];
+    for (const L of layers) {
+      for (let i = 0; i < L.n; i++) {
+        const cr = rnd();
+        let r = 210, g = 228, b = 255;
+        if (cr > 0.86) { r = 255; g = 224; b = 184; }
+        else if (cr > 0.74) { r = 178; g = 236; b = 255; }
+        list.push({
+          x: rnd(), y: rnd(),
+          size: L.size * (0.55 + rnd() * 0.9),
+          a: L.alpha * (0.55 + rnd() * 0.45),
+          depth: L.depth,
+          tw: rnd() * Math.PI * 2,
+          ts: 0.25 + rnd() * 1.5,
+          drift: (rnd() - 0.5) * (0.5 + L.depth * 3),
+          r, g, b
+        });
+      }
+    }
+    return list;
+  }
+
+  const sphereCache = new Map();
+
+  function getSphere(D) {
+    const cached = sphereCache.get(D);
+    if (cached) return cached;
+
+    const n = D * D;
+    const u = new Float32Array(n);
+    const v = new Float32Array(n);
+    const sh = new Float32Array(n);
+    const rim = new Float32Array(n);
+    const cov = new Uint8Array(n);
+    const mask = new Uint8Array(n);
+    const R = D / 2;
+    const tilt = -0.24, ct = Math.cos(tilt), st = Math.sin(tilt);
+    const lx = -0.52, ly = -0.46, lz = 0.72;
+    const ll = Math.hypot(lx, ly, lz);
+    const Lx = lx / ll, Ly = ly / ll, Lz = lz / ll;
+
+    for (let y = 0; y < D; y++) {
+      const ny0 = (y + 0.5 - R) / R;
+      for (let x = 0; x < D; x++) {
+        const nx0 = (x + 0.5 - R) / R;
+        const d2 = nx0 * nx0 + ny0 * ny0;
+        if (d2 >= 1) continue;
+        const nz = Math.sqrt(1 - d2);
+        const i = y * D + x;
+        const tx = nx0 * ct - ny0 * st;
+        const ty = nx0 * st + ny0 * ct;
+        const lon = Math.atan2(tx, nz);
+        const lat = Math.asin(clamp(ty, -1, 1));
+        u[i] = lon / (Math.PI * 2) + 0.5;
+        v[i] = 0.5 - lat / Math.PI;
+        const diff = nx0 * Lx + ny0 * Ly + nz * Lz;
+        sh[i] = 0.055 + 0.945 * smoothstep(-0.3, 0.48, diff);
+        rim[i] = Math.pow(1 - nz, 2.6);
+        cov[i] = clamp255(255 * clamp((1 - d2) / 0.03, 0, 1)) | 0;
+        mask[i] = 1;
+      }
+    }
+
+    const cv = document.createElement("canvas");
+    cv.width = D; cv.height = D;
+    const cctx = cv.getContext("2d");
+    const img = cctx.createImageData(D, D);
+    const out = new Uint32Array(img.data.buffer);
+
+    const obj = { D, u, v, sh, rim, cov, mask, canvas: cv, cctx, img, out };
+    sphereCache.set(D, obj);
+    if (sphereCache.size > 4) sphereCache.delete(sphereCache.keys().next().value);
+    return obj;
+  }
+
+  let planetPaintCache = { D: 0, angle: 0, pulse: -1, tex: null, canvas: null };
+
+  function paintPlanet(D, angle, pulse) {
+    const tex = state.texture;
+    if (planetPaintCache.tex === tex && planetPaintCache.D === D && planetPaintCache.canvas) {
+      let da = angle - planetPaintCache.angle;
+      da -= Math.round(da);
+      if (Math.abs(da) < 0.0006 && Math.abs(pulse - planetPaintCache.pulse) < 0.05) {
+        return planetPaintCache.canvas;
+      }
+    }
+    const sp = getSphere(D);
+    const out = sp.out, sh = sp.sh, rim = sp.rim, cov = sp.cov, mask = sp.mask;
+    const uArr = sp.u, vArr = sp.v;
+    const type = state.type;
+    const rimR = type.rim[0] * 0.9, rimG = type.rim[1] * 0.9, rimB = type.rim[2] * 0.9;
+    const rimBoost = type.rimK * (0.55 + 0.25 * pulse);
+    const w = tex.w, h = tex.h, tcol = tex.col, tem = tex.em;
+    const hasEm = type.key === "lava";
+    const dark = state.destroyed ? 1 : 0.7 + 0.3 * (state.integrity / 100);
+    const a = angle - Math.floor(angle);
+    const len = D * D;
+
+    for (let i = 0; i < len; i++) {
+      if (mask[i] === 0) { out[i] = 0; continue; }
+      let uu = uArr[i] + a;
+      if (uu >= 1) uu -= 1;
+      else if (uu < 0) uu += 1;
+      const vv = vArr[i];
+      const px = uu * w;
+      const py = vv * h;
+      let x0 = px | 0;
+      if (x0 >= w) x0 = w - 1;
+      let y0 = py | 0;
+      if (y0 < 0) y0 = 0;
+      else if (y0 >= h) y0 = h - 1;
+      const fx = px - x0;
+      const fy = py - y0;
+      const x1 = x0 + 1 >= w ? 0 : x0 + 1;
+      const y1 = y0 + 1 >= h ? h - 1 : y0 + 1;
+      const row0 = y0 * w, row1 = y1 * w;
+      const i00 = row0 + x0, i10 = row0 + x1, i01 = row1 + x0, i11 = row1 + x1;
+      const ix = 1 - fx, iy = 1 - fy;
+      const w00 = ix * iy, w10 = fx * iy, w01 = ix * fy, w11 = fx * fy;
+      const c00 = tcol[i00], c10 = tcol[i10], c01 = tcol[i01], c11 = tcol[i11];
+      const s = sh[i];
+      let k = s * dark;
+      if (hasEm) {
+        k = s * dark + (tem[i00] * w00 + tem[i10] * w10 + tem[i01] * w01 + tem[i11] * w11) * 1.7;
+      }
+      let r = ((c00 & 255) * w00 + (c10 & 255) * w10 + (c01 & 255) * w01 + (c11 & 255) * w11) * k;
+      let g = (((c00 >>> 8) & 255) * w00 + ((c10 >>> 8) & 255) * w10 + ((c01 >>> 8) & 255) * w01 + ((c11 >>> 8) & 255) * w11) * k;
+      let b = (((c00 >>> 16) & 255) * w00 + ((c10 >>> 16) & 255) * w10 + ((c01 >>> 16) & 255) * w01 + ((c11 >>> 16) & 255) * w11) * k;
+      const rf = rim[i] * rimBoost;
+      r += rimR * rf; g += rimG * rf; b += rimB * rf;
+      if (r > 255) r = 255;
+      if (g > 255) g = 255;
+      if (b > 255) b = 255;
+      out[i] = (cov[i] << 24) | ((b | 0) << 16) | ((g | 0) << 8) | (r | 0);
+    }
+
+    sp.cctx.putImageData(sp.img, 0, 0);
+    planetPaintCache = { D, angle, pulse, tex, canvas: sp.canvas };
+    return sp.canvas;
+  }
+
+  function rgba(hex, a) {
+    const c = hexToRgb(hex);
+    return "rgba(" + c.r + "," + c.g + "," + c.b + "," + a + ")";
+  }
+
+  function planetGeom() {
+    const W = view.w || 1, H = view.h || 1;
+    return { cx: W / 2, cy: H / 2, R: Math.min(W * 0.32, H * 0.3) };
+  }
+
+  function screenToUV(x, y) {
+    const g = planetGeom();
+    const nx = (x - g.cx) / g.R;
+    const ny = (y - g.cy) / g.R;
+    const d2 = nx * nx + ny * ny;
+    if (d2 >= 0.995) return null;
+    const nz = Math.sqrt(1 - d2);
+    const tilt = -0.24, ct = Math.cos(tilt), st = Math.sin(tilt);
+    const tx = nx * ct - ny * st;
+    const ty = nx * st + ny * ct;
+    return {
+      u: Math.atan2(tx, nz) / (Math.PI * 2) + 0.5,
+      v: 0.5 - Math.asin(clamp(ty, -1, 1)) / Math.PI
+    };
+  }
+
+  function stampCrater(u, v, w, angleTurns) {
+    const tex = state.texture;
+    const W = tex.w, H = tex.h;
+    let uc = u + angleTurns;
+    uc -= Math.floor(uc);
+    const cx = uc * W;
+    const cy = v * H;
+    const rad = clamp(w.blast * 84, 2.2, 42);
+    const tint = hexToRgb(w.color);
+    const hot = w.heat;
+    const phase = w.phase;
+    const x0 = Math.floor(cx - rad * 1.5);
+    const x1 = Math.ceil(cx + rad * 1.5);
+    const y0 = Math.max(0, Math.floor(cy - rad * 1.5));
+    const y1 = Math.min(H - 1, Math.ceil(cy + rad * 1.5));
+
+    for (let yy = y0; yy <= y1; yy++) {
+      for (let xx = x0; xx <= x1; xx++) {
+        const dx = (xx - cx) / rad;
+        const dy = (yy - cy) / rad;
+        const dist = Math.sqrt(dx * dx + dy * dy);
+        if (dist > 1.5) continue;
+        const ang = Math.atan2(dy, dx);
+        const wob = 0.84 + 0.1 * Math.sin(ang * 5 + phase) + 0.06 * Math.sin(ang * 9 + phase * 2.3);
+        const d = dist / wob;
+        if (d > 1.32) continue;
+
+        const tx = ((xx % W) + W) % W;
+        const i = yy * W + tx;
+        const c = tex.col[i];
+        let r = c & 255, g = (c >>> 8) & 255, b = (c >>> 16) & 255;
+
+        const core = Math.pow(clamp(1 - d / 1.03, 0, 1), 1.35);
+        r = r * (1 - 0.88 * core) + tint.r * 0.22 * core;
+        g = g * (1 - 0.88 * core) + tint.g * 0.18 * core;
+        b = b * (1 - 0.88 * core) + tint.b * 0.14 * core;
+
+        const rim = Math.exp(-Math.pow((d - 0.9) / 0.12, 2));
+        r += rim * (tint.r * 0.5 + 46);
+        g += rim * (tint.g * 0.42 + 34);
+        b += rim * (tint.b * 0.36 + 24);
+
+        if (d > 0.98 && d < 1.32) {
+          const crack = Math.pow(Math.abs(Math.sin(ang * 7 + phase * 3)), 10) * (1 - (d - 0.98) / 0.34);
+          r *= 1 - 0.5 * crack;
+          g *= 1 - 0.5 * crack;
+          b *= 1 - 0.5 * crack;
+        }
+
+        tex.col[i] = 0xff000000 | ((clamp255(b) | 0) << 16) | ((clamp255(g) | 0) << 8) | (clamp255(r) | 0);
+        if (hot > 0) {
+          const glow = Math.pow(clamp(1 - d, 0, 1), 2.1) * hot * 1.8 + rim * hot * 0.55;
+          if (glow > tex.em[i]) tex.em[i] = glow;
+        }
+      }
+    }
+  }
+
+  function charTexture() {
+    const tex = state.texture;
+    const W = tex.w, H = tex.h;
+    const ns = (state.seed ^ 0x77aa13) >>> 0;
+    for (let y = 0; y < H; y++) {
+      const lat = (0.5 - (y + 0.5) / H) * Math.PI;
+      const cl = Math.cos(lat), sy = Math.sin(lat);
+      for (let x = 0; x < W; x++) {
+        const lon = ((x + 0.5) / W - 0.5) * Math.PI * 2;
+        const px = cl * Math.cos(lon), py = sy, pz = cl * Math.sin(lon);
+        const rg = ridge3(px, py, pz, ns, 4, 9.5);
+        const heat = smoothstep(0.76, 0.95, rg);
+        const i = y * W + x;
+        const c = tex.col[i];
+        let r = (c & 255) * 0.32 + 200 * heat;
+        let g = ((c >>> 8) & 255) * 0.26 + 70 * heat;
+        let b = ((c >>> 16) & 255) * 0.24 + 16 * heat;
+        tex.col[i] = 0xff000000 | ((clamp255(b) | 0) << 16) | ((clamp255(g) | 0) << 8) | (clamp255(r) | 0);
+        tex.em[i] = Math.max(tex.em[i], heat * 1.15);
+      }
+    }
+  }
+
+  function destroyPlanet() {
+    state.destroyed = true;
+    state.integrity = 0;
+    charTexture();
+    planetPaintCache = { D: 0, angle: 0, pulse: -1, tex: null, canvas: null };
+    stage.classList.add("is-destroyed");
+    const g = planetGeom();
+    state.trauma = 1;
+    state.flash = 0.55;
+    fx.push({ kind: "ring", x: g.cx, y: g.cy, r: g.R * 1.9, age: 0, life: 1.5, color: "#ff6a45" });
+    updateCombatUI();
+    setStatus("Планета уничтожена. «Восстановить» вернёт мир.");
+  }
+
+  function restorePlanet() {
+    state.integrity = 100;
+    state.hits = 0;
+    state.destroyed = false;
+    state.texture = buildTexture(state.seed, state.typeIndex, state.hasLife);
+    projectiles = [];
+    fx = [];
+    state.trauma = 0;
+    state.flash = 0;
+    stage.classList.remove("is-destroyed");
+    planetPaintCache = { D: 0, angle: 0, pulse: -1, tex: null, canvas: null };
+    updateCombatUI();
+    setStatus("Мир восстановлен из сида " + state.seed + ".");
+  }
+
+  function launch(w, tx, ty) {
+    const W = view.w, H = view.h;
+    let sx, sy, dur;
+    if (w.mode === "beam") {
+      sx = clamp(tx + (Math.random() - 0.5) * W * 0.55, 20, W - 20);
+      sy = -30;
+      dur = 0.26;
+    } else if (w.mode === "missile" || w.mode === "orb") {
+      const fromLeft = tx < W / 2;
+      sx = fromLeft ? -34 : W + 34;
+      sy = clamp(ty + (Math.random() - 0.5) * H * 0.5, 20, H - 20);
+      dur = w.mode === "orb" ? 0.75 : 1.15 + Math.random() * 0.4;
+    } else if (w.mode === "asteroid") {
+      sx = tx - W * 0.6 + (Math.random() - 0.5) * 90;
+      sy = -90;
+      dur = 1.7 + Math.random() * 0.5;
+    } else if (w.mode === "bomb") {
+      sx = tx + (Math.random() - 0.5) * 140;
+      sy = -50;
+      dur = 1.3 + Math.random() * 0.4;
+    } else {
+      sx = clamp(tx + (Math.random() - 0.5) * W * 0.6, 10, W - 10);
+      sy = -40;
+      dur = 0.34 + Math.random() * 0.12;
+    }
+    projectiles.push({ w, mode: w.mode, sx, sy, tx, ty, t: 0, dur, wob: Math.random() * 6.283, spin: Math.random() * 6.283 });
+    if (projectiles.length > 40) projectiles.shift();
+  }
+
+  function fireAt(x, y) {
+    const g = planetGeom();
+    const dx = x - g.cx, dy = y - g.cy;
+    if (dx * dx + dy * dy > g.R * g.R * 0.96) {
+      setStatus("Цельтесь в диск планеты.");
+      return;
+    }
+    launch(WEAPONS[state.weaponIndex], x, y);
+  }
+
+  function fireRandom() {
+    const g = planetGeom();
+    const a = Math.random() * Math.PI * 2;
+    const r = Math.sqrt(Math.random()) * g.R * 0.62;
+    launch(WEAPONS[state.weaponIndex], g.cx + Math.cos(a) * r, g.cy + Math.sin(a) * r);
+  }
+
+  function spawnBurst(w, x, y, g) {
+    const radius = Math.max(14, w.blast * g.R * 1.1);
+    const tint = hexToRgb(w.color);
+    const hot = w.heat > 0.4;
+    fx.push({ kind: "blast", x, y, r: radius * 1.25, age: 0, life: 0.55, color: w.color });
+    fx.push({ kind: "ring", x, y, r: radius * 1.75, age: 0, life: 0.85, color: w.color });
+
+    const sparks = Math.round(16 + radius * 0.5);
+    for (let i = 0; i < sparks; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 70 + Math.random() * (180 + radius * 2.4);
+      fx.push({
+        kind: "spark", x, y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        age: 0, life: 0.35 + Math.random() * 0.55,
+        size: 0.8 + Math.random() * 1.8,
+        color: hot && Math.random() < 0.5 ? "#fff0c8" : w.color
+      });
+    }
+
+    const debris = Math.round(4 + radius * 0.12);
+    for (let i = 0; i < debris; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 40 + Math.random() * (90 + radius * 1.2);
+      fx.push({
+        kind: "debris", x, y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp,
+        age: 0, life: 0.7 + Math.random() * 0.7,
+        size: 1 + Math.random() * 2.4,
+        color: "#" + ((tint.r << 16) | (tint.g << 8) | tint.b).toString(16).padStart(6, "0")
+      });
+    }
+
+    const puffs = Math.round(3 + radius * 0.06);
+    for (let i = 0; i < puffs; i++) {
+      const a = Math.random() * Math.PI * 2;
+      const sp = 10 + Math.random() * (30 + radius * 0.35);
+      fx.push({
+        kind: "smoke", x, y,
+        vx: Math.cos(a) * sp, vy: Math.sin(a) * sp - 6,
+        age: 0, life: 0.8 + Math.random() * 0.8,
+        size: radius * (0.25 + Math.random() * 0.35),
+        color: hot ? "255,140,90" : "160,170,190"
+      });
+    }
+
+    fx.push({
+      kind: "text", x, y: y - 16, age: 0, life: 0.95,
+      text: "−" + (w.dmg * 0.085).toFixed(1) + "%",
+      color: hot ? "#ffd9a8" : "#dcecff"
+    });
+  }
+
+  function impactAt(w, x, y) {
+    const g = planetGeom();
+    const angle = time * state.spin;
+    const uv = screenToUV(x, y);
+    if (uv) stampCrater(uv.u, uv.v, w, angle);
+    state.integrity = Math.max(0, state.integrity - w.dmg * 0.085);
+    state.hits++;
+    state.trauma = Math.min(1, state.trauma + w.shake);
+    state.flash = Math.min(0.5, state.flash + (w.cat === "bomb" ? 0.2 : w.heat * 0.16 + 0.05));
+    planetPaintCache = { D: 0, angle: 0, pulse: -1, tex: null, canvas: null };
+    spawnBurst(w, x, y, g);
+    updateCombatUI();
+    if (state.integrity <= 0 && !state.destroyed) destroyPlanet();
+  }
+
+  function updateSim(dt) {
+    if (dt <= 0) return;
+    state.trauma = Math.max(0, state.trauma - dt * 1.9);
+    state.flash = Math.max(0, state.flash - dt * 2.1);
+
+    for (let i = projectiles.length - 1; i >= 0; i--) {
+      const p = projectiles[i];
+      p.t += dt;
+      if (p.t >= p.dur) {
+        projectiles.splice(i, 1);
+        impactAt(p.w, p.tx, p.ty);
+      }
+    }
+
+    for (let i = fx.length - 1; i >= 0; i--) {
+      const e = fx[i];
+      e.age += dt;
+      if (e.kind === "spark" || e.kind === "debris" || e.kind === "smoke") {
+        e.x += e.vx * dt;
+        e.y += e.vy * dt;
+        const drag = e.kind === "smoke" ? 0.9 : 1.8;
+        e.vx -= e.vx * drag * dt;
+        e.vy -= e.vy * drag * dt;
+      } else if (e.kind === "text") {
+        e.y -= 26 * dt;
+      }
+      if (e.age >= e.life) fx.splice(i, 1);
+    }
+    if (fx.length > 900) fx.splice(0, fx.length - 900);
+  }
+
+  function drawProjectiles(c) {
+    for (let i = 0; i < projectiles.length; i++) {
+      const p = projectiles[i];
+      const pr = clamp(p.t / p.dur, 0, 1);
+      const dx = p.tx - p.sx, dy = p.ty - p.sy;
+      const len = Math.hypot(dx, dy) || 1;
+      const ux = dx / len, uy = dy / len;
+      const nx = -uy, ny = ux;
+      let x = p.sx + dx * pr;
+      let y = p.sy + dy * pr;
+
+      if (p.mode === "beam") {
+        const a = Math.min(1, pr * 3);
+        c.save();
+        c.globalCompositeOperation = "lighter";
+        c.globalAlpha = a;
+        c.strokeStyle = p.w.color;
+        c.lineWidth = 7;
+        c.shadowColor = p.w.color;
+        c.shadowBlur = 24;
+        c.beginPath();
+        c.moveTo(p.sx, p.sy);
+        c.lineTo(p.tx, p.ty);
+        c.stroke();
+        c.strokeStyle = "#ffffff";
+        c.lineWidth = 1.4;
+        c.beginPath();
+        c.moveTo(p.sx, p.sy);
+        c.lineTo(p.tx, p.ty);
+        c.stroke();
+        c.restore();
+        continue;
+      }
+
+      if (p.mode === "missile") {
+        const off = Math.sin(pr * 9 + p.wob) * 26 * Math.sin(pr * Math.PI);
+        x += nx * off;
+        y += ny * off;
+        c.save();
+        c.globalCompositeOperation = "lighter";
+        const tail = 46;
+        const grd = c.createLinearGradient(x - ux * tail, y - uy * tail, x, y);
+        grd.addColorStop(0, rgba(p.w.color, 0));
+        grd.addColorStop(1, rgba(p.w.color, 0.55));
+        c.strokeStyle = grd;
+        c.lineWidth = 3;
+        c.beginPath();
+        c.moveTo(x - ux * tail, y - uy * tail);
+        c.lineTo(x, y);
+        c.stroke();
+        c.fillStyle = "#fff3d8";
+        c.shadowColor = p.w.color;
+        c.shadowBlur = 16;
+        c.beginPath();
+        c.arc(x, y, 2.4, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+        continue;
+      }
+
+      if (p.mode === "rod") {
+        c.save();
+        c.globalCompositeOperation = "lighter";
+        c.strokeStyle = rgba(p.w.color, 0.8);
+        c.lineWidth = 2.6;
+        c.shadowColor = p.w.color;
+        c.shadowBlur = 14;
+        c.beginPath();
+        c.moveTo(x - ux * 34, y - uy * 34);
+        c.lineTo(x, y);
+        c.stroke();
+        c.strokeStyle = "rgba(255,255,255,.9)";
+        c.lineWidth = 1;
+        c.beginPath();
+        c.moveTo(x - ux * 26, y - uy * 26);
+        c.lineTo(x, y);
+        c.stroke();
+        c.restore();
+        continue;
+      }
+
+      if (p.mode === "orb") {
+        const r = 5 + p.w.blast * 26;
+        c.save();
+        c.globalCompositeOperation = "lighter";
+        const grd = c.createRadialGradient(x, y, 0, x, y, r * 2.4);
+        grd.addColorStop(0, "rgba(255,255,255,.95)");
+        grd.addColorStop(0.25, rgba(p.w.color, 0.8));
+        grd.addColorStop(1, rgba(p.w.color, 0));
+        c.fillStyle = grd;
+        c.beginPath();
+        c.arc(x, y, r * 2.4, 0, Math.PI * 2);
+        c.fill();
+        c.fillStyle = "#ffffff";
+        c.beginPath();
+        c.arc(x, y, r * 0.45, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+        continue;
+      }
+
+      if (p.mode === "bomb") {
+        const off = Math.sin(pr * Math.PI) * 58;
+        x += nx * off;
+        y += ny * off;
+        c.save();
+        c.strokeStyle = rgba(p.w.color, 0.25);
+        c.lineWidth = 2;
+        c.beginPath();
+        c.moveTo(x - ux * 30, y - uy * 30);
+        c.lineTo(x, y);
+        c.stroke();
+        c.fillStyle = "rgba(18,20,25,.95)";
+        c.beginPath();
+        c.arc(x, y, 5, 0, Math.PI * 2);
+        c.fill();
+        c.strokeStyle = rgba(p.w.color, 0.8);
+        c.lineWidth = 1;
+        c.stroke();
+        const blink = Math.sin(p.t * 20) * 0.5 + 0.5;
+        c.fillStyle = "rgba(255,70,50," + (0.35 + blink * 0.65) + ")";
+        c.beginPath();
+        c.arc(x + 1.4, y - 1.4, 1.7, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+        continue;
+      }
+
+      const r = 8 + p.w.blast * 70;
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      const tail = 90;
+      const grd = c.createLinearGradient(x - ux * tail, y - uy * tail, x, y);
+      grd.addColorStop(0, rgba(p.w.color, 0));
+      grd.addColorStop(1, rgba(p.w.color, 0.5));
+      c.strokeStyle = grd;
+      c.lineWidth = 7;
+      c.beginPath();
+      c.moveTo(x - ux * tail, y - uy * tail);
+      c.lineTo(x, y);
+      c.stroke();
+      c.restore();
+
+      c.save();
+      c.translate(x, y);
+      c.rotate(p.spin + p.t * 2.2);
+      const rock = c.createRadialGradient(-r * 0.35, -r * 0.35, r * 0.1, 0, 0, r * 1.15);
+      rock.addColorStop(0, "#c4b096");
+      rock.addColorStop(0.65, "#6f5c47");
+      rock.addColorStop(1, "#2b231b");
+      c.fillStyle = rock;
+      c.beginPath();
+      for (let k = 0; k < 9; k++) {
+        const a = (k / 9) * Math.PI * 2;
+        const rr = r * (0.8 + 0.24 * Math.sin(k * 2.3 + p.wob));
+        const px2 = Math.cos(a) * rr, py2 = Math.sin(a) * rr;
+        if (k === 0) c.moveTo(px2, py2);
+        else c.lineTo(px2, py2);
+      }
+      c.closePath();
+      c.fill();
+      c.strokeStyle = rgba(p.w.color, 0.4);
+      c.lineWidth = 1.2;
+      c.stroke();
+      c.restore();
+    }
+  }
+
+  function drawFx(c) {
+    for (let i = 0; i < fx.length; i++) {
+      const e = fx[i];
+      if (e.kind !== "blast") continue;
+      const k = e.age / e.life;
+      const r = e.r * (0.2 + 0.8 * Math.pow(k, 0.55));
+      const a = (1 - k) * 0.85;
+      const g = c.createRadialGradient(e.x, e.y, 0, e.x, e.y, r);
+      g.addColorStop(0, "rgba(255,255,255," + (a * 0.9).toFixed(3) + ")");
+      g.addColorStop(0.18, rgba(e.color, +(a * 0.8).toFixed(3)));
+      g.addColorStop(1, rgba(e.color, 0));
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(e.x, e.y, r, 0, Math.PI * 2);
+      c.fill();
+      c.restore();
+    }
+
+    for (let i = 0; i < fx.length; i++) {
+      const e = fx[i];
+      if (e.kind !== "ring") continue;
+      const k = e.age / e.life;
+      const r = e.r * (0.15 + 0.85 * Math.pow(k, 0.6));
+      c.save();
+      c.globalCompositeOperation = "lighter";
+      c.strokeStyle = e.color;
+      c.globalAlpha = (1 - k) * 0.55;
+      c.lineWidth = clamp(3 * (1 - k), 0.6, 3);
+      c.beginPath();
+      c.arc(e.x, e.y, r, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    for (let i = 0; i < fx.length; i++) {
+      const e = fx[i];
+      if (e.kind !== "smoke") continue;
+      const k = e.age / e.life;
+      const r = e.size * (0.5 + k * 1.8);
+      const a = (1 - k) * 0.22;
+      const g = c.createRadialGradient(e.x, e.y, 0, e.x, e.y, r);
+      g.addColorStop(0, "rgba(" + e.color + "," + a.toFixed(3) + ")");
+      g.addColorStop(1, "rgba(" + e.color + ",0)");
+      c.fillStyle = g;
+      c.beginPath();
+      c.arc(e.x, e.y, r, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    for (let i = 0; i < fx.length; i++) {
+      const e = fx[i];
+      if (e.kind !== "spark") continue;
+      const k = e.age / e.life;
+      c.fillStyle = rgba(e.color, +(1 - k).toFixed(3));
+      c.beginPath();
+      c.arc(e.x, e.y, e.size * (1 - k * 0.6), 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+
+    for (let i = 0; i < fx.length; i++) {
+      const e = fx[i];
+      if (e.kind !== "debris") continue;
+      const k = e.age / e.life;
+      c.fillStyle = rgba(e.color, +(0.9 * (1 - k)).toFixed(3));
+      c.beginPath();
+      c.arc(e.x, e.y, e.size, 0, Math.PI * 2);
+      c.fill();
+    }
+
+    c.save();
+    c.font = '500 11px "Cascadia Mono", Consolas, monospace';
+    c.textAlign = "center";
+    for (let i = 0; i < fx.length; i++) {
+      const e = fx[i];
+      if (e.kind !== "text") continue;
+      const k = e.age / e.life;
+      c.fillStyle = rgba(e.color, +(1 - k).toFixed(3));
+      c.fillText(e.text, e.x, e.y);
+    }
+    c.restore();
+  }
+
+  let bgCache = { key: "", canvas: null };
+
+  function getBackground(W, H, index) {
+    const key = W + "x" + H + ":" + index;
+    if (bgCache.key === key) return bgCache.canvas;
+
+    const cv = document.createElement("canvas");
+    cv.width = Math.max(1, Math.round(W));
+    cv.height = Math.max(1, Math.round(H));
+    const g = cv.getContext("2d");
+    const rgb = hexToRgb(TYPES[index].accent);
+
+    g.fillStyle = "#04060b";
+    g.fillRect(0, 0, W, H);
+
+    const g1 = g.createRadialGradient(W * 0.74, H * 0.12, 0, W * 0.74, H * 0.12, Math.max(W, H));
+    g1.addColorStop(0, "rgba(" + rgb.r + "," + rgb.g + "," + rgb.b + ",0.10)");
+    g1.addColorStop(0.55, "rgba(" + rgb.r + "," + rgb.g + "," + rgb.b + ",0.025)");
+    g1.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = g1;
+    g.fillRect(0, 0, W, H);
+
+    const g2 = g.createRadialGradient(W * 0.08, H, 0, W * 0.08, H, Math.max(W, H) * 0.8);
+    g2.addColorStop(0, "rgba(96,64,190,0.12)");
+    g2.addColorStop(1, "rgba(0,0,0,0)");
+    g.fillStyle = g2;
+    g.fillRect(0, 0, W, H);
+
+    const g3 = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.2, W / 2, H / 2, Math.max(W, H) * 0.78);
+    g3.addColorStop(0, "rgba(0,0,0,0)");
+    g3.addColorStop(1, "rgba(0,0,0,0.6)");
+    g.fillStyle = g3;
+    g.fillRect(0, 0, W, H);
+
+    bgCache = { key, canvas: cv };
+    return cv;
+  }
+
+  function drawStars(c, W, H, t, px, py) {
+    const scl = clamp(Math.min(W, H) / 720, 0.75, 2.2);
+    const stars = state.stars;
+    for (let i = 0; i < stars.length; i++) {
+      const s = stars[i];
+      let x = s.x * W + px * s.depth * 26 + t * s.drift;
+      let y = s.y * H + py * s.depth * 18;
+      x = ((x % W) + W) % W;
+      y = ((y % H) + H) % H;
+      const tw = 0.62 + 0.38 * Math.sin(t * s.ts + s.tw);
+      const alpha = s.a * tw;
+      c.fillStyle = "rgba(" + s.r + "," + s.g + "," + s.b + "," + alpha.toFixed(3) + ")";
+      const size = s.size * scl;
+      if (size < 1.25) {
+        c.fillRect(x, y, 1, 1);
+      } else {
+        c.beginPath();
+        c.arc(x, y, size * 0.55, 0, Math.PI * 2);
+        c.fill();
+      }
+    }
+  }
+
+  function drawGlow(c, cx, cy, R, type, pulse) {
+    const ar = type.rim[0], ag = type.rim[1], ab = type.rim[2];
+    const outer = R * 1.7;
+    const g = c.createRadialGradient(cx, cy, R * 0.98, cx, cy, outer);
+    g.addColorStop(0, "rgba(" + ar + "," + ag + "," + ab + "," + (0.2 + 0.06 * pulse).toFixed(3) + ")");
+    g.addColorStop(0.3, "rgba(" + ar + "," + ag + "," + ab + "," + (0.08 + 0.03 * pulse).toFixed(3) + ")");
+    g.addColorStop(1, "rgba(" + ar + "," + ag + "," + ab + ",0)");
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(cx, cy, outer, 0, Math.PI * 2);
+    c.fill();
+  }
+
+  function drawRim(c, cx, cy, R, type, pulse) {
+    const ar = type.rim[0], ag = type.rim[1], ab = type.rim[2];
+    const inner = R * 0.93;
+    const outer = R * 1.14;
+    const peak = 0.24 + 0.1 * pulse;
+    const g = c.createRadialGradient(cx, cy, inner, cx, cy, outer);
+    g.addColorStop(0, "rgba(" + ar + "," + ag + "," + ab + ",0)");
+    g.addColorStop(0.36, "rgba(" + ar + "," + ag + "," + ab + "," + (peak * 0.6).toFixed(3) + ")");
+    g.addColorStop(0.5, "rgba(" + ar + "," + ag + "," + ab + "," + peak.toFixed(3) + ")");
+    g.addColorStop(1, "rgba(" + ar + "," + ag + "," + ab + ",0)");
+    c.save();
+    c.globalCompositeOperation = "lighter";
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(cx, cy, outer, 0, Math.PI * 2);
+    c.fill();
+    c.restore();
+  }
+
+  function drawMoon(c, x, y, mR, moon) {
+    const tint = moon.tint;
+    const g = c.createRadialGradient(x - mR * 0.45, y - mR * 0.5, mR * 0.08, x, y, mR * 1.08);
+    g.addColorStop(0, tint.light);
+    g.addColorStop(0.55, tint.mid);
+    g.addColorStop(1, tint.dark);
+    c.fillStyle = g;
+    c.beginPath();
+    c.arc(x, y, mR, 0, Math.PI * 2);
+    c.fill();
+
+    c.save();
+    c.beginPath();
+    c.arc(x, y, mR, 0, Math.PI * 2);
+    c.clip();
+    for (let i = 0; i < moon.craters.length; i++) {
+      const cr = moon.craters[i];
+      c.fillStyle = "rgba(9,13,21,.22)";
+      c.beginPath();
+      c.arc(x + cr.dx * mR, y + cr.dy * mR, cr.r * mR, 0, Math.PI * 2);
+      c.fill();
+    }
+    c.restore();
+  }
+
+  function renderScene(c, W, H, t, opt) {
+    opt = opt || {};
+    if (W < 4 || H < 4) return;
+    const type = state.type;
+    const R = opt.radius || Math.min(W * 0.32, H * 0.3);
+    const cx = W * 0.5, cy = H * 0.5;
+    const pulse = 0.5 + 0.5 * Math.sin(t * 1.15 + 0.6);
+    const px = opt.px || 0, py = opt.py || 0;
+
+    c.clearRect(0, 0, W, H);
+    c.drawImage(getBackground(W, H, state.typeIndex), 0, 0, W, H);
+    drawStars(c, W, H, t, px, py);
+
+    const shakeX = opt.shakeX || 0;
+    const shakeY = opt.shakeY || 0;
+    c.save();
+    c.translate(shakeX, shakeY);
+
+    drawGlow(c, cx, cy, R, type, pulse);
+
+    const placed = [];
+    for (let i = 0; i < state.moons.length; i++) {
+      const m = state.moons[i];
+      const rx = R * m.orbit;
+      const ry = rx * m.yScale;
+      const a = m.phase + t * m.speed;
+      const ex = Math.cos(a) * rx;
+      const ey = Math.sin(a) * ry;
+      const ct = Math.cos(m.tilt), st = Math.sin(m.tilt);
+      placed.push({
+        moon: m,
+        x: cx + ex * ct - ey * st,
+        y: cy + ex * st + ey * ct,
+        mR: Math.max(2.2, R * m.size),
+        behind: Math.sin(a) < 0
+      });
+
+      c.save();
+      c.strokeStyle = "rgba(150,190,235,.2)";
+      c.lineWidth = 1;
+      c.setLineDash([2, 5]);
+      c.beginPath();
+      c.ellipse(cx, cy, rx, ry, m.tilt, 0, Math.PI * 2);
+      c.stroke();
+      c.restore();
+    }
+
+    for (let i = 0; i < placed.length; i++) {
+      if (placed[i].behind) drawMoon(c, placed[i].x, placed[i].y, placed[i].mR, placed[i].moon);
+    }
+
+    const D = Math.round(R * 2 * (opt.planetScale || 1));
+    if (D > 8) {
+      const planet = paintPlanet(D, t * state.spin, pulse);
+      c.drawImage(planet, cx - R, cy - R, R * 2, R * 2);
+    }
+
+    drawRim(c, cx, cy, R, type, pulse);
+
+    for (let i = 0; i < placed.length; i++) {
+      if (!placed[i].behind) drawMoon(c, placed[i].x, placed[i].y, placed[i].mR, placed[i].moon);
+    }
+
+    drawProjectiles(c);
+    drawFx(c);
+    c.restore();
+  }
+
+  const canvas = document.getElementById("scene");
+  const ctx = canvas.getContext("2d");
+  const stage = document.getElementById("stage");
+  const seedForm = document.getElementById("seedForm");
+  const seedInput = document.getElementById("seedInput");
+  const seedValue = document.getElementById("seedValue");
+  const topSeed = document.getElementById("topSeed");
+  const typeValue = document.getElementById("typeValue");
+  const lifeValue = document.getElementById("lifeValue");
+  const atmoValue = document.getElementById("atmoValue");
+  const moonValue = document.getElementById("moonValue");
+  const diamValue = document.getElementById("diamValue");
+  const dayValue = document.getElementById("dayValue");
+  const tempValue = document.getElementById("tempValue");
+  const statusEl = document.getElementById("status");
+  const hudType = document.getElementById("hudType");
+  const hudSeed = document.getElementById("hudSeed");
+  const hudRot = document.getElementById("hudRot");
+  const btnNew = document.getElementById("btnNew");
+  const btnSave = document.getElementById("btnSave");
+  const btnRestore = document.getElementById("btnRestore");
+  const btnFire = document.getElementById("btnFire");
+  const legend = document.getElementById("legend");
+  const integrityValue = document.getElementById("integrityValue");
+  const hitValue = document.getElementById("hitValue");
+  const tabBtnWorld = document.getElementById("tabBtnWorld");
+  const tabBtnArsenal = document.getElementById("tabBtnArsenal");
+  const paneWorld = document.getElementById("paneWorld");
+  const paneArsenal = document.getElementById("paneArsenal");
+  const tabCount = document.getElementById("tabCount");
+  const weaponName = document.getElementById("weaponName");
+  const weaponMeta = document.getElementById("weaponMeta");
+  const weaponList = document.getElementById("weaponList");
+  const weaponFilters = document.getElementById("weaponFilters");
+  const weaponSearch = document.getElementById("weaponSearch");
+  const reticle = document.getElementById("reticle");
+  const rootStyle = document.documentElement.style;
+  let weaponFilter = "all";
+  let weaponQuery = "";
+
+  const view = { w: 0, h: 0 };
+  let DPR = Math.min(window.devicePixelRatio || 1, 2);
+  let time = 0;
+  let statusTimer = 0;
+  let pointerX = 0, pointerY = 0, targetX = 0, targetY = 0;
+
+  const motionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+  let reduced = motionQuery.matches;
+  if (typeof motionQuery.addEventListener === "function") {
+    motionQuery.addEventListener("change", (e) => { reduced = e.matches; });
+  } else if (typeof motionQuery.addListener === "function") {
+    motionQuery.addListener((e) => { reduced = e.matches; });
+  }
+
+  TYPES.forEach((t, i) => {
+    const li = document.createElement("li");
+    li.dataset.index = String(i);
+    const sw = document.createElement("span");
+    sw.className = "sw";
+    sw.style.color = t.accent;
+    const name = document.createElement("span");
+    name.textContent = t.name;
+    const num = document.createElement("em");
+    num.textContent = String(i + 1).padStart(2, "0");
+    li.append(sw, name, num);
+    legend.appendChild(li);
+  });
+  const legendItems = Array.from(legend.children);
+
+  function fmt(n) {
+    return n.toLocaleString("ru-RU");
+  }
+
+  function setStatus(msg) {
+    statusEl.textContent = msg || "";
+    clearTimeout(statusTimer);
+    if (msg) {
+      statusTimer = setTimeout(() => { statusEl.textContent = ""; }, 6000);
+    }
+  }
+
+  function updateCombatUI() {
+    const v = Math.max(0, Math.round(state.integrity));
+    integrityValue.textContent = v + "%";
+    integrityValue.classList.toggle("is-warn", v <= 60 && v > 25);
+    integrityValue.classList.toggle("is-danger", v <= 25);
+    hitValue.textContent = String(state.hits);
+    btnRestore.disabled = state.hits === 0 && !state.destroyed;
+  }
+
+  function renderWeaponFilters() {
+    const all = document.createElement("button");
+    all.type = "button";
+    all.className = "chip is-active";
+    all.dataset.cat = "all";
+    all.textContent = "Все · " + WEAPONS.length;
+    weaponFilters.appendChild(all);
+
+    CATEGORIES.forEach((cat) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "chip";
+      b.dataset.cat = cat.key;
+      b.textContent = cat.name;
+      weaponFilters.appendChild(b);
+    });
+
+    weaponFilters.addEventListener("click", (e) => {
+      const chip = e.target.closest(".chip");
+      if (!chip) return;
+      weaponFilter = chip.dataset.cat;
+      Array.from(weaponFilters.children).forEach((el) => {
+        el.classList.toggle("is-active", el === chip);
+      });
+      applyWeaponFilter();
+    });
+  }
+
+  function renderWeaponList() {
+    const frag = document.createDocumentFragment();
+    WEAPONS.forEach((w, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "wpn";
+      b.dataset.index = String(i);
+      b.title = w.name + " · " + CAT_MAP[w.cat].name + " · урон " + w.dmg + " · радиус " + Math.round(w.blast * 100) + "%";
+
+      const dot = document.createElement("span");
+      dot.className = "wpn__dot";
+      dot.style.color = w.color;
+      const name = document.createElement("span");
+      name.className = "wpn__name";
+      name.textContent = w.name;
+      const dmg = document.createElement("span");
+      dmg.className = "wpn__dmg";
+      dmg.textContent = String(w.dmg);
+
+      b.append(dot, name, dmg);
+      frag.appendChild(b);
+    });
+    weaponList.appendChild(frag);
+
+    weaponList.addEventListener("click", (e) => {
+      const item = e.target.closest(".wpn");
+      if (!item) return;
+      selectWeapon(Number(item.dataset.index), true);
+    });
+  }
+
+  function applyWeaponFilter() {
+    const q = weaponQuery.trim().toLowerCase();
+    for (let i = 0; i < weaponList.children.length; i++) {
+      const el = weaponList.children[i];
+      const w = WEAPONS[Number(el.dataset.index)];
+      const matchCat = weaponFilter === "all" || w.cat === weaponFilter;
+      const matchQ = !q || w.name.toLowerCase().includes(q);
+      el.hidden = !(matchCat && matchQ);
+    }
+  }
+
+  function selectWeapon(index, scrollTo) {
+    const w = WEAPONS[index];
+    if (!w) return;
+    state.weaponIndex = index;
+
+    const prev = weaponList.querySelector(".wpn.is-active");
+    if (prev) prev.classList.remove("is-active");
+    const el = weaponList.querySelector('.wpn[data-index="' + index + '"]');
+    if (el) {
+      el.classList.add("is-active");
+      if (scrollTo) el.scrollIntoView({ block: "nearest" });
+    }
+
+    weaponName.textContent = w.name;
+    weaponMeta.textContent = CAT_MAP[w.cat].name + " · урон " + w.dmg + " · радиус " + Math.round(w.blast * 100) + "%";
+    reticle.style.setProperty("--c", w.color);
+    updateReticleSize();
+  }
+
+  function setTab(which) {
+    const world = which === "world";
+    paneWorld.hidden = !world;
+    paneArsenal.hidden = world;
+    tabBtnWorld.classList.toggle("is-active", world);
+    tabBtnArsenal.classList.toggle("is-active", !world);
+    tabBtnWorld.setAttribute("aria-selected", String(world));
+    tabBtnArsenal.setAttribute("aria-selected", String(!world));
+    if (!world) updateReticleSize();
+  }
+
+  function updateReticleSize() {
+    const g = planetGeom();
+    const w = WEAPONS[state.weaponIndex];
+    if (!w) return;
+    const d = clamp(w.blast * g.R * 2, 18, 180);
+    reticle.style.width = d + "px";
+    reticle.style.height = d + "px";
+    reticle.style.margin = (-d / 2) + "px 0 0 " + (-d / 2) + "px";
+  }
+
+  function randomSeed() {
+    if (window.crypto && window.crypto.getRandomValues) {
+      const buf = new Uint32Array(1);
+      window.crypto.getRandomValues(buf);
+      return (buf[0] % 999998) + 1;
+    }
+    return (Math.floor(Math.random() * 999998) + 1);
+  }
+
+  function generate(seed) {
+    const s = (seed >>> 0) || 1;
+    state.seed = s;
+
+    const rnd = mulberry32(s ^ 0x9e3779b9);
+    const typeIndex = Math.floor(rnd() * TYPES.length) % TYPES.length;
+    const type = TYPES[typeIndex];
+
+    state.typeIndex = typeIndex;
+    state.type = type;
+    state.hasLife = rnd() < type.lifeChance;
+    state.atmo = type.atmo[Math.floor(rnd() * type.atmo.length)];
+
+    const diameter = Math.round((3200 + rnd() * 22000) / 10) * 10;
+    const day = 8 + rnd() * 80;
+    const temp = Math.round(type.temp[0] + rnd() * (type.temp[1] - type.temp[0]));
+    state.stats = { diameter, day, temp };
+
+    const moonCount = 1 + Math.floor(rnd() * 3);
+    const moons = [];
+    for (let i = 0; i < moonCount; i++) {
+      const craters = [];
+      for (let k = 0; k < 3; k++) {
+        craters.push({
+          dx: (rnd() - 0.5) * 1.1,
+          dy: (rnd() - 0.5) * 1.1,
+          r: 0.08 + rnd() * 0.16
+        });
+      }
+      moons.push({
+        orbit: 1.25 + rnd() * 0.35,
+        yScale: 0.26 + rnd() * 0.14,
+        tilt: -0.55 + rnd() * 1.1,
+        phase: rnd() * Math.PI * 2,
+        speed: (0.12 + rnd() * 0.26) * (i % 2 === 0 ? 1 : -1),
+        size: 0.045 + rnd() * 0.055,
+        tint: MOON_TINTS[i % MOON_TINTS.length],
+        craters
+      });
+    }
+    state.moons = moons;
+    state.spin = 0.014 + rnd() * 0.010;
+    state.stars = buildStars(s);
+    state.texture = buildTexture(s, typeIndex, state.hasLife);
+
+    seedValue.textContent = String(s);
+    seedInput.value = String(s);
+    topSeed.textContent = String(s);
+    typeValue.textContent = type.name;
+    lifeValue.textContent = state.hasLife ? "Есть" : "Нет";
+    lifeValue.classList.toggle("is-life", state.hasLife);
+    atmoValue.textContent = state.atmo;
+    moonValue.textContent = String(moons.length);
+    diamValue.textContent = fmt(diameter) + " км";
+    dayValue.textContent = day.toFixed(1).replace(".", ",") + " ч";
+    tempValue.textContent = (temp < 0 ? "−" : "+") + fmt(Math.abs(temp)) + " °C";
+
+    hudType.textContent = "Orbital scan · " + type.name;
+    hudSeed.textContent = "Seed " + s;
+    document.title = "Планета " + s + " · Procedural Planet Generator";
+
+    rootStyle.setProperty("--accent", type.accent);
+    rootStyle.setProperty("--accent-dim", "rgba(" + type.rim[0] + "," + type.rim[1] + "," + type.rim[2] + ",0.18)");
+
+    legendItems.forEach((el, i) => el.classList.toggle("is-active", i === typeIndex));
+
+    state.integrity = 100;
+    state.hits = 0;
+    state.destroyed = false;
+    projectiles = [];
+    fx = [];
+    state.trauma = 0;
+    state.flash = 0;
+    stage.classList.remove("is-destroyed");
+    planetPaintCache = { D: 0, angle: 0, pulse: -1, tex: null, canvas: null };
+    updateCombatUI();
+
+    canvas.setAttribute(
+      "aria-label",
+      "Планета " + type.name + ", сид " + s + ", жизнь " + (state.hasLife ? "есть" : "нет") +
+      ", атмосфера " + state.atmo + ", лун: " + moons.length
+    );
+  }
+
+  function syncHash() {
+    try {
+      history.replaceState(null, "", "#seed=" + state.seed);
+    } catch (err) { /* file:// может запрещать replaceState */ }
+  }
+
+  function resize() {
+    const r = stage.getBoundingClientRect();
+    view.w = Math.max(1, Math.round(r.width));
+    view.h = Math.max(1, Math.round(r.height));
+    DPR = Math.min(window.devicePixelRatio || 1, 2);
+    canvas.width = Math.round(view.w * DPR);
+    canvas.height = Math.round(view.h * DPR);
+    ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+    updateReticleSize();
+  }
+
+  function applySeedInput() {
+    const raw = seedInput.value.trim();
+    if (!raw) {
+      setStatus("Введите число или слово — оно станет сидом.");
+      seedInput.focus();
+      return;
+    }
+    const next = /^\d+$/.test(raw) ? (parseInt(raw, 10) >>> 0) || 1 : hashString(raw);
+    generate(next);
+    syncHash();
+    setStatus("Сид " + next + " применён.");
+    seedInput.blur();
+  }
+
+  function newPlanet() {
+    const s = randomSeed();
+    generate(s);
+    syncHash();
+    setStatus("");
+  }
+
+  seedForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    applySeedInput();
+  });
+
+  btnNew.addEventListener("click", newPlanet);
+  btnFire.addEventListener("click", fireRandom);
+  btnRestore.addEventListener("click", restorePlanet);
+
+  tabBtnWorld.addEventListener("click", () => setTab("world"));
+  tabBtnArsenal.addEventListener("click", () => setTab("arsenal"));
+
+  weaponSearch.addEventListener("input", () => {
+    weaponQuery = weaponSearch.value;
+    applyWeaponFilter();
+  });
+
+  stage.addEventListener("click", (e) => {
+    const r = stage.getBoundingClientRect();
+    fireAt(e.clientX - r.left, e.clientY - r.top);
+  });
+
+  btnSave.addEventListener("click", () => {
+    btnSave.disabled = true;
+    const W = 1920, H = 1080;
+    const cv = document.createElement("canvas");
+    cv.width = W;
+    cv.height = H;
+    const c = cv.getContext("2d");
+    const pad = 88;
+
+    renderScene(c, W, H, time, { radius: 316, px: 0, py: 0, planetScale: 1.2 });
+
+    c.strokeStyle = "rgba(160,200,240,.26)";
+    c.lineWidth = 1;
+    c.beginPath();
+    c.moveTo(pad, H - 120);
+    c.lineTo(W - pad, H - 120);
+    c.stroke();
+
+    c.fillStyle = "rgba(220,236,255,.94)";
+    c.font = '600 21px "Cascadia Mono", "JetBrains Mono", Consolas, monospace';
+    c.fillText("PROCEDURAL PLANET GENERATOR", pad, H - 78);
+
+    c.fillStyle = "rgba(150,178,210,.92)";
+    c.font = '400 16px "Cascadia Mono", "JetBrains Mono", Consolas, monospace';
+    const meta = "SEED " + state.seed + "   ·   " + state.type.name + "   ·   ЖИЗНЬ: " +
+      (state.hasLife ? "ЕСТЬ" : "НЕТ") + "   ·   " + state.atmo + "   ·   ЛУН: " + state.moons.length +
+      "   ·   ЦЕЛОСТНОСТЬ: " + Math.max(0, Math.round(state.integrity)) + "%";
+    c.fillText(meta, pad, H - 46);
+
+    c.textAlign = "right";
+    c.fillStyle = "rgba(190,215,240,.72)";
+    c.fillText("CANVAS 2D · 1920×1080", W - pad, H - 78);
+    c.textAlign = "left";
+
+    cv.toBlob((blob) => {
+      btnSave.disabled = false;
+      if (!blob) {
+        setStatus("Не удалось собрать PNG. Попробуйте ещё раз.");
+        return;
+      }
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = "planet-" + state.seed + ".png";
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+      setStatus("PNG собран: planet-" + state.seed + ".png");
+    }, "image/png");
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+    const tag = e.target && e.target.tagName ? e.target.tagName : "";
+    if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+    if (e.key === "n" || e.key === "N" || e.key === "т" || e.key === "Т") {
+      e.preventDefault();
+      newPlanet();
+    } else if (e.key === "f" || e.key === "F" || e.key === "а" || e.key === "А") {
+      e.preventDefault();
+      fireRandom();
+    }
+  });
+
+  stage.addEventListener("pointermove", (e) => {
+    const r = stage.getBoundingClientRect();
+    const x = e.clientX - r.left;
+    const y = e.clientY - r.top;
+    targetX = (x / r.width - 0.5) * 2;
+    targetY = (y / r.height - 0.5) * 2;
+
+    const g = planetGeom();
+    const nx = (x - g.cx) / g.R;
+    const ny = (y - g.cy) / g.R;
+    const inside = nx * nx + ny * ny < 0.96;
+    reticle.classList.toggle("is-on", inside);
+    if (inside) {
+      reticle.style.left = x + "px";
+      reticle.style.top = y + "px";
+    }
+  });
+
+  stage.addEventListener("pointerleave", () => {
+    targetX = 0;
+    targetY = 0;
+    reticle.classList.remove("is-on");
+  });
+
+  if ("ResizeObserver" in window) {
+    new ResizeObserver(resize).observe(stage);
+  } else {
+    window.addEventListener("resize", resize);
+  }
+
+  let last = performance.now();
+  function frame(now) {
+    const dt = Math.min(0.05, Math.max(0, (now - last) / 1000));
+    last = now;
+    if (!reduced) time += dt;
+    pointerX += (targetX - pointerX) * 0.055;
+    pointerY += (targetY - pointerY) * 0.055;
+
+    updateSim(dt);
+
+    if (view.w > 2 && view.h > 2) {
+      const shakeAmt = state.trauma * state.trauma * 14;
+      renderScene(ctx, view.w, view.h, time, {
+        px: pointerX,
+        py: pointerY,
+        planetScale: 1,
+        shakeX: (Math.random() - 0.5) * 2 * shakeAmt,
+        shakeY: (Math.random() - 0.5) * 2 * shakeAmt
+      });
+
+      if (state.flash > 0.002) {
+        ctx.save();
+        ctx.globalCompositeOperation = "lighter";
+        ctx.fillStyle = "rgba(255,150,90," + state.flash.toFixed(3) + ")";
+        ctx.fillRect(0, 0, view.w, view.h);
+        ctx.restore();
+      }
+    }
+
+    const deg = (((time * state.spin * 360) % 360) + 360) % 360;
+    hudRot.textContent = "Rot " + deg.toFixed(1).padStart(5, "0") + "°";
+    requestAnimationFrame(frame);
+  }
+
+  let initial = null;
+  try {
+    const m = /seed=(\d+)/.exec(window.location.hash);
+    if (m) initial = Number(m[1]);
+  } catch (err) { initial = null; }
+
+  resize();
+  generate(initial || randomSeed());
+  renderWeaponFilters();
+  renderWeaponList();
+  tabCount.textContent = String(WEAPONS.length);
+  selectWeapon(0, false);
+  updateCombatUI();
+  requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>
